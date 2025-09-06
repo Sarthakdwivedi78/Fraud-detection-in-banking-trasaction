@@ -1,102 +1,304 @@
 import streamlit as st
-import pickle
 import pandas as pd
+import joblib
+import plotly.graph_objects as go
 
-# --- 1. MODEL LOADING ---
-@st.cache_data
-def load_model(path):
-    """Loads the pre-trained model from a .pkl file."""
+# --- PAGE CONFIGURATION ---
+st.set_page_config(
+    page_title="Fraud Detection App",
+    page_icon="🛡️",
+    layout="wide"
+)
+
+# --- CUSTOM CSS FOR A POLISHED & MODERN DARK THEME ---
+# The CSS is defined once and applied via a markdown call.
+MODERN_DARK_THEME_CSS = """
+<style>
+    /* Main Dark Theme */
+    body {
+        color: #fafafa;
+        background-color: #0E1117;
+    }
+    .stApp {
+        background-color: #0E1117;
+    }
+    h1, h2, h3 {
+        color: #fafafa;
+    }
+    
+    /* Card-like elements with shadows */
+    [data-testid="stForm"], [data-testid="stMetric"] {
+        background-color: #161B22;
+        padding: 20px;
+        border-radius: 10px;
+        border: 1px solid #30363D;
+        box-shadow: 0 4px 8px 0 rgba(0,0,0,0.2);
+    }
+    
+    /* Tabs Styling */
+    .stTabs [data-baseweb="tab-list"] { gap: 24px; }
+    .stTabs [data-baseweb="tab"] {
+        height: 50px;
+        white-space: pre-wrap;
+        background-color: #262730;
+        border-radius: 4px 4px 0px 0px;
+        color: #fafafa;
+        border: 1px solid #30363D;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #00A99D; /* New Accent Color */
+        color: white;
+        font-weight: bold;
+    }
+
+    /* Button Styling */
+    .stButton>button {
+        background-color: #00A99D; /* New Accent Color */
+        color: white;
+        border-radius: 5px;
+        padding: 10px 20px;
+        border: none;
+        font-weight: bold;
+        transition: background-color 0.3s ease;
+    }
+    .stButton>button:hover {
+        background-color: #007A70; /* Darker shade for hover */
+        color: white;
+    }
+    
+    /* Sidebar */
+    [data-testid="stSidebar"] {
+        background-color: #161B22;
+    }
+</style>
+"""
+st.markdown(MODERN_DARK_THEME_CSS, unsafe_allow_html=True)
+
+
+# --- SESSION STATE INITIALIZATION ---
+if 'history' not in st.session_state:
+    st.session_state.history = []
+
+# --- MODEL LOADING ---
+@st.cache_resource
+def load_model():
+    """Load the saved model pipeline, cached for performance."""
     try:
-        with open(path, 'rb') as file:
-            model = pickle.load(file)
+        model = joblib.load('fraud_detection_pipeline.pickle')
         return model
-    except Exception as e:
-        st.error(f"An error occurred: {e}")
+    except FileNotFoundError:
+        st.error("Model file not found. Please ensure 'fraud_detection_pipeline.pickle' is in the same directory.")
         return None
 
-model = load_model('fraud_model.pkl')
-
-# --- 2. PRESET SCENARIO DATA ---
-PRESETS = {
-    "Typical Low-Value Purchase": {
-        "Time": 96783.0, 'V1': -0.638, 'V2': -0.053, 'V3': 0.055, 'V4': -0.036, 'V5': -0.046, 
-        'V6': 0.077, 'V7': -0.023, 'V8': -0.0007, 'V9': -0.057, 'V10': -0.053, 'V11': 0.006, 
-        'V12': 0.003, 'V13': -0.013, 'V14': 0.020, 'V15': 0.081, 'V16': -0.044, 'V17': 0.028, 
-        'V18': 0.006, 'V19': 0.009, 'V20': -0.020, 'V21': 0.060, 'V22': 0.017, 'V23': 0.024, 
-        'V24': -0.002, 'V25': 0.036, 'V26': -0.061, 'V27': 0.005, 'V28': -0.027
-    },
-    "Known High-Risk/Fraudulent Pattern": {
-        "Time": 80746.0, 'V1': -4.771, 'V2': 3.623, 'V3': -7.033, 'V4': 4.542, 'V5': -3.151, 
-        'V6': -1.397, 'V7': -5.568, 'V8': 0.570, 'V9': -2.581, 'V10': -5.676, 'V11': 3.800, 
-        'V12': -6.259, 'V13': -0.109, 'V14': -6.971, 'V15': -0.092, 'V16': -4.139, 'V17': -6.665, 
-        'V18': -2.246, 'V19': 0.680, 'V20': 0.372, 'V21': 0.713, 'V22': 0.014, 'V23': -0.040, 
-        'V24': -0.105, 'V25': 0.041, 'V26': 0.051, 'V27': 0.170, 'V28': 0.075
-    }
-}
-
-# --- 3. APP LAYOUT ---
-st.set_page_config(page_title="User-Friendly Fraud Detection", page_icon="🧑‍💻")
-st.title("💡 User-Friendly Fraud Detection")
-
-# --- NEW: OVERVIEW SECTION ---
-with st.expander("What This Model Does (Overview)"):
-    st.write("""
-        This application uses a Machine Learning model to determine if a credit card transaction is likely fraudulent or legitimate.
-
-        **How it Works:**
-        - **Anonymous Data:** The model was trained on a dataset where sensitive transaction details were transformed into anonymous numerical features (`V1` to `V28`) using a technique called Principal Component Analysis (PCA) to protect user privacy.
-        - **Pattern Recognition:** The model learns the complex patterns and relationships between these features that are characteristic of fraudulent activity.
-        - **Prediction:** When you provide input, the model analyzes the pattern and calculates the probability of it being a fraudulent transaction based on what it learned from historical data.
-
-        This app provides a simple interface to interact with the model by using preset scenarios that represent common transaction patterns.
-    """)
-
-# --- 4. USER-FRIENDLY INPUT ---
-st.header("Transaction Details")
-amount = st.number_input('Enter Transaction Amount ($)', min_value=0.0, value=100.0, step=10.0,
-                         help="Enter the dollar amount of the transaction.")
-
-st.subheader("Select a Transaction Scenario")
-col1, col2 = st.columns(2)
-with col1:
-    if st.button("Typical Low-Value Purchase", use_container_width=True):
-        st.session_state.preset = "Typical Low-Value Purchase"
-with col2:
-    if st.button("Suspicious/High-Risk Pattern", use_container_width=True):
-        st.session_state.preset = "Known High-Risk/Fraudulent Pattern"
-
-# --- 5. ADVANCED INPUT (HIDDEN BY DEFAULT) ---
-with st.expander("Advanced Settings: Manual Feature Input"):
-    st.write("These values are auto-filled by the scenario buttons above. You can adjust them manually if needed.")
+# --- HELPER FUNCTIONS ---
+def validate_transaction(ttype, amount, old_b_orig, new_b_orig, old_b_dest, new_b_dest):
+    """
+    Performs a sanity check on both sender and receiver transaction values.
+    Returns (isValid, deviation, message).
+    """
+    epsilon = 0.01  # Tolerance for float comparisons
     
-    v_features = {}
-    preset_name = st.session_state.get("preset", "Typical Low-Value Purchase")
-    preset_values = PRESETS[preset_name]
+    # --- Sender Validation ---
+    if ttype in ['CASH_OUT', 'TRANSFER', 'PAYMENT', 'DEBIT']:
+        expected_new_b_orig = old_b_orig - amount
+        deviation = abs(expected_new_b_orig - new_b_orig)
+        if deviation > epsilon:
+            return False, deviation, f"Sender's balance is inconsistent. Expected {expected_new_b_orig:.2f}, but new balance is {new_b_orig:.2f}."
+    elif ttype == 'CASH_IN':
+        expected_new_b_orig = old_b_orig + amount
+        deviation = abs(expected_new_b_orig - new_b_orig)
+        if deviation > epsilon:
+            return False, deviation, f"Sender's balance is inconsistent. Expected {expected_new_b_orig:.2f}, but new balance is {new_b_orig:.2f}."
 
-    for i in range(1, 29):
-        feature_name = f'V{i}'
-        v_features[feature_name] = st.slider(feature_name, -50.0, 50.0, preset_values[feature_name], 0.1)
+    # --- Receiver Validation ---
+    if ttype in ['TRANSFER', 'PAYMENT']:
+        expected_new_b_dest = old_b_dest + amount
+        deviation = abs(expected_new_b_dest - new_b_dest)
+        if deviation > epsilon:
+            return False, deviation, f"Receiver's balance is inconsistent. Expected {expected_new_b_dest:.2f}, but new balance is {new_b_dest:.2f}."
 
-# --- 6. PREDICTION LOGIC ---
-if model:
-    if st.button('**Predict Transaction**', type="primary"):
-        data = {'Time': preset_values['Time']}
-        data.update(v_features)
-        data['Amount'] = amount
+    return True, 0.0, "Valid"
+
+def calculate_deviation_fraud_prob(deviation, balance):
+    """Calculates fraud probability based on the deviation from the expected balance."""
+    if balance <= 0:
+        return 100.0 if deviation > 0 else 0.0
+    deviation_percentage = (deviation / balance) * 100
+    fraud_prob = deviation_percentage * 2
+    return min(100.0, fraud_prob)
+
+
+# --- UI RENDERING FUNCTIONS ---
+def render_single_prediction_tab(model):
+    """Renders the UI and logic for the single prediction tab."""
+    with st.form("transaction_form"):
+        st.header("Single Transaction Analysis")
         
-        column_order = ['Time'] + [f'V{i}' for i in range(1, 29)] + ['Amount']
-        input_df = pd.DataFrame(data, index=[0])[column_order]
+        col1, col2 = st.columns(2)
+        with col1:
+            transaction_type = st.selectbox('Transaction Type', ['TRANSFER', 'CASH_OUT', 'PAYMENT', 'CASH_IN', 'DEBIT'])
+        with col2:
+            amount = st.number_input('Amount', min_value=0.0, value=1000.0)
+
+        st.divider()
+        col3, col4 = st.columns(2)
+        with col3:
+            st.subheader("Sender's Account")
+            old_balance_original = st.number_input('Old Balance', min_value=0.0, value=10000.0, key='old_sender')
+            new_balance_original = st.number_input('New Balance', min_value=0.0, value=9000.0, key='new_sender')
+        with col4:
+            st.subheader("Receiver's Account")
+            old_balance_destination = st.number_input('Old Balance', min_value=0.0, value=0.0, key='old_receiver')
+            new_balance_destination = st.number_input('New Balance', min_value=0.0, value=0.0, key='new_receiver')
+
+        submitted = st.form_submit_button("Analyze Transaction")
+
+    if submitted:
+        is_valid, deviation, validation_message = validate_transaction(
+            transaction_type, amount, old_balance_original, new_balance_original, old_balance_destination, new_balance_destination
+        )
         
-        st.subheader("Model Input")
-        st.dataframe(input_df, hide_index=True)
-
-        prediction = model.predict(input_df)
-        prediction_proba = model.predict_proba(input_df)
-
-        st.subheader('Prediction Result')
-        if prediction[0] == 1:
-            st.error('🚨 This transaction is likely **Fraudulent**.', icon="🚨")
-            st.write(f"**Confidence Score:** {prediction_proba[0][1]:.2%}")
+        input_data = pd.DataFrame([{'type': transaction_type, 'amount': amount, 'oldbalanceOrg': old_balance_original, 'newbalanceOrig': new_balance_original, 'oldbalanceDest': old_balance_destination, 'newbalanceDest': new_balance_destination}])
+        
+        if not is_valid:
+            prediction = [1]
+            base_balance = max(old_balance_original, old_balance_destination)
+            fraud_prob = calculate_deviation_fraud_prob(deviation, base_balance)
         else:
-            st.success('✅ This transaction is likely **Legitimate**.', icon="✅")
-            st.write(f"**Confidence Score:** {prediction_proba[0][0]:.2%}")
+            with st.spinner('Analyzing...'):
+                prediction = model.predict(input_data)
+                prediction_proba = model.predict_proba(input_data)
+                fraud_prob = prediction_proba[0][1] * 100
+
+        st.divider()
+        st.header("Prediction Result")
+        
+        col1, col2 = st.columns([1, 2])
+        with col1:
+            fig = go.Figure(go.Indicator(
+                mode="gauge+number", value=fraud_prob, title={'text': "Fraud Risk"},
+                gauge={'axis': {'range': [None, 100]}, 'bar': {'color': "#00A99D"},
+                       'steps': [{'range': [0, 40], 'color': 'lightgreen'}, {'range': [40, 70], 'color': 'yellow'}, {'range': [70, 100], 'color': 'red'}]}))
+            fig.update_layout(height=250, margin=dict(l=10, r=10, t=60, b=10), font=dict(color="white"))
+            st.plotly_chart(fig, use_container_width=True)
+
+        with col2:
+            if prediction[0] == 1:
+                st.error(f'🚨 High Risk: Transaction is likely fraudulent! (Confidence: {fraud_prob:.2f}%)', icon="⚠️")
+            else:
+                st.success(f'✅ Low Risk: Transaction appears legitimate. (Confidence: {100-fraud_prob:.2f}%)', icon="👍")
+            
+            with st.expander("Show Risk Factor Analysis"):
+                has_risk_factors = False
+                if not is_valid:
+                    st.markdown(f"**- ⚠️ Impossible Balance Change:** {validation_message}")
+                    has_risk_factors = True
+                if transaction_type == 'CASH_OUT':
+                    st.markdown(f"**- 💸 High-Risk Type:** `{transaction_type}` transactions are often used for fraud.")
+                    has_risk_factors = True
+                if old_balance_original > 0 and new_balance_original == 0:
+                    st.markdown("**-  emptying Account Emptied:** Sender's account was depleted, a common indicator.")
+                    has_risk_factors = True
+                if amount > 100000:
+                    st.markdown("**- 💰 Large Amount:** The transaction amount is unusually high.")
+                    has_risk_factors = True
+                
+                if not has_risk_factors and is_valid:
+                    st.markdown("✅ No major risk factors detected based on simple rules.")
+
+        history_entry = input_data.to_dict('records')[0]
+        history_entry['prediction'] = 'Fraudulent' if prediction[0] == 1 else 'Legitimate'
+        history_entry['confidence'] = f"{fraud_prob:.2f}%"
+        st.session_state.history.insert(0, history_entry)
+
+def render_batch_prediction_tab(model, batch_data):
+    """Renders the UI and logic for the batch prediction tab."""
+    st.header("Batch Transaction Prediction")
+    if batch_data is not None:
+        try:
+            with st.spinner("Processing batch file..."):
+                predictions = model.predict(batch_data)
+                prediction_probas = model.predict_proba(batch_data)
+                results_df = batch_data.copy()
+                results_df['isFraud_Prediction'] = ['Fraudulent' if p == 1 else 'Legitimate' for p in predictions]
+                results_df['Fraud_Probability'] = [f"{p[1]*100:.2f}%" for p in prediction_probas]
+            st.dataframe(results_df)
+            st.download_button(label="Download Results", data=results_df.to_csv(index=False).encode('utf-8'), file_name='prediction_results.csv')
+        except Exception as e:
+            st.error(f"Error during batch prediction: {e}")
+    else:
+        st.info("Upload a CSV file in the sidebar to perform batch prediction.")
+
+def render_dashboard_tab():
+    """Renders the UI for the dashboard and history tab."""
+    st.header("Session Dashboard & History")
+    if st.session_state.history:
+        history_df = pd.DataFrame(st.session_state.history)
+        
+        total_predictions = len(history_df)
+        fraud_predictions = len(history_df[history_df['prediction'] == 'Fraudulent'])
+        fraud_rate = (fraud_predictions / total_predictions) * 100 if total_predictions > 0 else 0
+        
+        col1, col2 = st.columns(2)
+        col1.metric("📊 Total Predictions", f"{total_predictions}")
+        col2.metric("🚨 Fraudulent Transactions", f"{fraud_predictions} ({fraud_rate:.2f}%)")
+        
+        col3, col4 = st.columns(2)
+        with col3:
+            st.subheader("Prediction Breakdown")
+            prediction_counts = history_df['prediction'].value_counts()
+            fig = go.Figure(data=[go.Pie(labels=prediction_counts.index, values=prediction_counts.values, hole=.4, marker_colors=['#E74C3C', '#2ECC71'])])
+            fig.update_layout(showlegend=True, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color='white')
+            st.plotly_chart(fig, use_container_width=True)
+
+        with col4:
+            st.subheader("Transaction Types Analyzed")
+            type_counts = history_df['type'].value_counts()
+            st.bar_chart(type_counts, use_container_width=True)
+
+        with st.expander("Show Raw Prediction History", expanded=False):
+            st.dataframe(history_df)
+        
+        if st.button("Clear History"):
+            st.session_state.history = []
+            st.rerun()
+    else:
+        st.info("No predictions made in this session yet. Use the 'Single Prediction' tab to start.")
+
+
+# --- MAIN APP EXECUTION ---
+model = load_model()
+if model is None:
+    st.stop()
+
+# --- SIDEBAR ---
+with st.sidebar:
+    st.image("https://upload.wikimedia.org/wikipedia/commons/c/c3/Lock-icon.svg", width=80)
+    st.title("Fraud Detection System")
+    st.info("This application uses a Machine Learning model to detect fraudulent financial transactions.")
+    
+    st.subheader("Upload for Batch Prediction")
+    uploaded_file = st.file_uploader("Choose a CSV file", type="csv", label_visibility="collapsed")
+    
+    batch_data = None
+    if uploaded_file:
+        try:
+            batch_data = pd.read_csv(uploaded_file)
+            st.success("File uploaded! Go to the 'Batch Prediction' tab to see results.")
+        except Exception as e:
+            st.error(f"Error reading file: {e}")
+
+# --- MAIN APP LAYOUT ---
+st.title("🛡️ Fraud Detection Dashboard")
+tab1, tab2, tab3 = st.tabs(["🔍 Single Prediction", "📂 Batch Prediction", "📊 Dashboard & History"])
+
+with tab1:
+    render_single_prediction_tab(model)
+
+with tab2:
+    render_batch_prediction_tab(model, batch_data)
+
+with tab3:
+    render_dashboard_tab()
+
+
